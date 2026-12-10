@@ -95,7 +95,11 @@ services:
       NODE_ENV: production
       PORT: 3001
       DATABASE_URL: postgresql://voicecrm:${POSTGRES_PASSWORD}@postgres:5432/voicecrm
+      # Internal address — used by backend SDK and token signing only.
       LIVEKIT_URL: ws://livekit:7880
+      # Public WSS URL returned to the browser in the token response.
+      # Must be the externally reachable address: wss://livekit.qdeploy.online
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL}
     depends_on:
       postgres:
         condition: service_healthy

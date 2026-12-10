@@ -7,31 +7,41 @@ Twilio calls land as real phone calls; cost data flows into the existing dashboa
 
 ## Prerequisites
 
-- Coolify running on your Contabo India VPS
-- Domain pointed at the VPS (for HTTPS)
-- Neon PostgreSQL connection string
-- Gemini API key + Sarvam API key (+ DeepSeek key or fallback)
+- Coolify running on your Contabo India VPS (IP: 82.180.144.69)
+- Two subdomains pointed at the VPS:
+  - `voicetest.qdeploy.online` → cost dashboard
+  - `livekit.qdeploy.online` → LiveKit server (WSS)
+- Gemini API key + Sarvam API key (+ DeepSeek key)
 - Two Twilio phone numbers (one per pipeline)
 - `lk` CLI installed on your machine for Step 4
+
+No external database needed — PostgreSQL runs as a container in this stack.
 
 ---
 
 ## Step 1 — Set real secrets in the config files
 
-Edit `livekit.yaml` — replace the placeholder key name and secret:
+The generated key/secret pair for this stack is already in `.env.example`.
+You just need to put the same values into the two YAML config files.
+
+Edit `livekit.yaml`:
 ```yaml
 keys:
-  my-real-key-name: my-real-secret-32-chars-or-more
+  tel-prod-key: b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30
 ```
 
-Edit `sip.yaml` — use the SAME values:
+Edit `sip.yaml`:
 ```yaml
-api_key: my-real-key-name
-api_secret: my-real-secret-32-chars-or-more
+api_key: tel-prod-key
+api_secret: b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30
 ```
 
-> These two files must agree. The agent and backend get the same values as
-> `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` Coolify env vars.
+These values must match. The backend and agent get the same values via
+`LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` Coolify env vars.
+
+> To use Coolify File Mounts instead of editing the git files: in the Coolify
+> UI for this service, go to File Mounts and paste the full YAML content with
+> real values. The git-committed files keep placeholder values (safe to commit).
 
 ---
 
@@ -39,22 +49,36 @@ api_secret: my-real-secret-32-chars-or-more
 
 1. In Coolify → **New Resource → Docker Compose**
 2. Set the compose file path: `infra/telephony/docker-compose.coolify.yml`
-3. Set the base path to the repo root (Coolify uses it to resolve `../../backend` etc.)
-4. Set all env vars from `.env.example` in the Coolify environment panel
+3. Set the base directory to the repo root (so `../../backend` etc. resolve correctly)
 
-Required env vars:
+**Domains** — assign in the Coolify service settings:
+| Service | Domain |
+|---------|--------|
+| `cost-ui` | `voicetest.qdeploy.online` |
+| `livekit` | `livekit.qdeploy.online` |
+
+**Environment variables** — paste all of these in the Coolify env panel:
 | Variable | Value |
 |----------|-------|
-| `LIVEKIT_API_KEY` | Same key name as in `livekit.yaml` |
-| `LIVEKIT_API_SECRET` | Same secret as in `livekit.yaml` |
-| `LIVEKIT_URL` | `wss://your-domain.com:7880` |
-| `DATABASE_URL` | Your Neon connection string |
-| `JWT_SECRET` | Random 32+ char string |
+| `POSTGRES_PASSWORD` | Any strong password |
+| `LIVEKIT_API_KEY` | `tel-prod-key` |
+| `LIVEKIT_API_SECRET` | `b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30` |
+| `LIVEKIT_PUBLIC_URL` | `wss://livekit.qdeploy.online` |
+| `JWT_SECRET` | `119e3648de6cf9ad2d08448ff20bd6af7233b2c445db8a44dd4cffa7cc0b2141` |
+| `ADMIN_EMAIL` | `admin@seagull.com` |
+| `ADMIN_PASSWORD` | Your admin password |
+| `FRONTEND_URL` | `https://voicetest.qdeploy.online` |
 | `GEMINI_API_KEY` | From Google AI Studio |
 | `SARVAM_API_KEY` | From Sarvam AI console |
 | `DEEPSEEK_API_KEY` | From OpenRouter |
+| `GEMINI_LIVE_MODEL` | `gemini-2.5-flash-native-audio-preview-12-2025` |
+| `SARVAM_TTS_MODEL` | `bulbul:v3` |
+| `SARVAM_TTS_SPEAKER` | `priya` |
+| `DEEPSEEK_BASE_URL` | `https://openrouter.ai/api/v1` |
+| `DEEPSEEK_MODEL` | `deepseek/deepseek-chat` |
 
-5. **Deploy**. Wait for all containers to go green.
+4. **Deploy**. On first boot the backend container will run migrations + seed
+   (takes ~30s). Wait for all 6 containers to go green.
 
 ---
 
@@ -98,11 +122,11 @@ Then run:
 ```bash
 cd infra/telephony
 
-export LIVEKIT_URL=ws://your-vps-domain.com
-export LIVEKIT_API_KEY=my-real-key-name
-export LIVEKIT_API_SECRET=my-real-secret-32-chars-or-more
-export TWILIO_GEMINI_NUMBER=+91XXXXXXXXXX
-export TWILIO_SARVAM_NUMBER=+91XXXXXXXXXX
+export LIVEKIT_URL=wss://livekit.qdeploy.online
+export LIVEKIT_API_KEY=tel-prod-key
+export LIVEKIT_API_SECRET=b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30
+export TWILIO_GEMINI_NUMBER=+91XXXXXXXXXX   # replace
+export TWILIO_SARVAM_NUMBER=+91XXXXXXXXXX   # replace
 
 bash apply-sip.sh
 ```
@@ -119,39 +143,35 @@ For each Twilio phone number, point it at your LiveKit SIP server using a TwiML 
 
 In Twilio Console → **TwiML Bins → Create new TwiML Bin**:
 
-**Number A (Gemini Live):**
+**Number A (Gemini Live):** replace `+91GEMINI` with your actual E.164 number
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Dial>
-    <Sip>sip:TWILIO_GEMINI_NUMBER@VPS_IP:5060</Sip>
+    <Sip>sip:+91GEMINI@82.180.144.69:5060</Sip>
   </Dial>
 </Response>
 ```
 
-**Number B (Sarvam pipeline):**
+**Number B (Sarvam pipeline):** replace `+91SARVAM` with your actual E.164 number
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Response>
   <Dial>
-    <Sip>sip:TWILIO_SARVAM_NUMBER@VPS_IP:5060</Sip>
+    <Sip>sip:+91SARVAM@82.180.144.69:5060</Sip>
   </Dial>
 </Response>
 ```
-
-Replace:
-- `TWILIO_GEMINI_NUMBER` / `TWILIO_SARVAM_NUMBER` → E.164 phone numbers
-- `VPS_IP` → your VPS public IP address
 
 Then in **Twilio Console → Phone Numbers → Manage → Active Numbers**:
 - Select number A → Voice & Fax → A call comes in → TwiML Bin → select the Gemini bin
-- Select number B → same, select the Sarvam bin
+- Select number B → same → select the Sarvam bin
 
 ---
 
 ## Step 6 — Verify
 
-1. Open the cost dashboard at `https://your-domain.com`
+1. Open the cost dashboard at `https://voicetest.qdeploy.online`
 2. Call Twilio number A from any phone
 3. After the call ends, refresh the dashboard → you should see a `GEMINI_LIVE` row
 4. Call Twilio number B → you should see a `SARVAM_PIPELINE` row
