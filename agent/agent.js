@@ -16,6 +16,28 @@ function readRoomMeta(room) {
   }
 }
 
+async function sipCreateDemoCall(mode, roomName) {
+  const backendUrl = (process.env.DEMO_BACKEND_URL || 'http://localhost:3001').replace(/\/$/, '');
+  try {
+    const response = await fetch(`${backendUrl}/api/demo/call/sip-create`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode, roomName: roomName || 'unknown' }),
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      console.error(`[agent] sip-create failed (${response.status}): ${text.slice(0, 200)}`);
+      return null;
+    }
+    const data = await response.json();
+    console.log(`[agent] SIP call registered: demoCallId=${data.demoCallId}`);
+    return data.demoCallId || null;
+  } catch (error) {
+    console.error(`[agent] sip-create request failed: ${error.message}`);
+    return null;
+  }
+}
+
 async function holdRoom(ctx, session, reporter) {
   let closing;
   const shutdown = () => {
@@ -49,7 +71,14 @@ export default defineAgent({
     await ctx.connect();
     const meta = readRoomMeta(ctx.room);
     const mode = typeof meta.mode === 'string' ? meta.mode : '';
-    const demoCallId = typeof meta.demoCallId === 'string' ? meta.demoCallId : null;
+    let demoCallId = typeof meta.demoCallId === 'string' ? meta.demoCallId : null;
+
+    // SIP calls: dispatch rule sets mode in room metadata but no demoCallId
+    // (the browser never called /api/demo/call/start). Create the row now.
+    if (!demoCallId && (mode === 'GEMINI_LIVE' || mode === 'SARVAM_PIPELINE')) {
+      demoCallId = await sipCreateDemoCall(mode, ctx.room?.name);
+    }
+
     const reporter = createUsageReporter(demoCallId);
     const roomName = ctx.room?.name || '(unknown)';
     let session = null;

@@ -1,0 +1,26 @@
+# LiveKit server — telephony + cost-benchmark stack
+#
+# ⚠️  BEFORE DEPLOY: replace the key name and secret below.
+#     The key name goes in LIVEKIT_API_KEY env var.
+#     The secret goes in LIVEKIT_API_SECRET env var.
+#     Both must match what you put in sip.yaml and Coolify env vars.
+#
+#     Do NOT commit this file with real secrets — use Coolify file injection
+#     or a private branch.
+
+port: 7880
+
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  # Tells LiveKit to advertise the VPS public IP in WebRTC ICE candidates.
+  # Without this, Docker-internal IPs leak and browser audio fails.
+  use_external_ip: true
+  enable_loopback_candidate: false
+
+keys:
+  telephony-key: replace-with-real-secret-min-32-chars
+
+logging:
+  level: info
+  pion_level: error

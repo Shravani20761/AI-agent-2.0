@@ -6,6 +6,7 @@ import {
   getConfig,
   setMode,
   startCall,
+  sipCreateCall,
   updateUsage,
   endCall,
   listCalls,
@@ -46,6 +47,15 @@ router.post(
     contactCourse: z.string().trim().max(120).optional(),
   })),
   startCall,
+);
+router.post(
+  '/call/sip-create',
+  rateLimit({ name: 'demo-sip-create', limit: 60, windowMs: 60_000 }),
+  validate(z.object({
+    mode: modeEnum,
+    roomName: z.string().trim().min(1).max(200),
+  })),
+  sipCreateCall,
 );
 router.patch('/call/:id/usage', validate(z.object({ id: z.string().uuid() }), 'params'), validate(usageSchema()), updateUsage);
 router.post(

@@ -1,0 +1,24 @@
+# LiveKit SIP bridge config
+#
+# ⚠️  BEFORE DEPLOY:
+#   api_key    → must match the key name from livekit.yaml (left side of keys: block)
+#   api_secret → must match the secret from livekit.yaml (right side of keys: block)
+#   ws_url     → keep as-is; this is the internal Docker DNS name for LiveKit server
+#
+# Do NOT commit this file with real secrets.
+
+api_key: telephony-key
+api_secret: replace-with-real-secret-min-32-chars
+ws_url: ws://livekit:7880
+
+# SIP listen port — Twilio sends SIP INVITEs here.
+# Must match port 5060 exposed in docker-compose.coolify.yml.
+sip_port: 5060
+
+# RTP port range — audio packets from Twilio arrive on these UDP ports.
+# Must match the port range exposed in docker-compose.coolify.yml.
+rtp_port: 10000
+rtp_port_end: 10200
+
+logging:
+  level: info

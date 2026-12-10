@@ -1,0 +1,129 @@
+name: telephony-benchmark
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Service name conventions:
+#   Service names (livekit, backend, cost-ui) stay identical to the
+#   charges-calculator stack so the cost-ui nginx.conf can resolve them
+#   by Docker DNS without modification.
+#   Container names (tel-*) are unique so both stacks can run on the
+#   same host without conflict.
+# ─────────────────────────────────────────────────────────────────────────────
+
+networks:
+  tel-net:
+    driver: bridge
+
+services:
+
+  # ── LiveKit Server ───────────────────────────────────────────────────────────
+  # livekit.yaml is mounted read-only. Edit it before deploy to set real keys.
+  # Port 7880 is NOT exposed to host — Coolify/Traefik routes it via HTTPS.
+  # 7881 TCP + 7882 UDP bypass Traefik and go direct (WebRTC media).
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: tel-livekit
+    restart: unless-stopped
+    command: --config /etc/livekit/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    networks:
+      - tel-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:7880/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ── LiveKit SIP Bridge ───────────────────────────────────────────────────────
+  # Receives SIP INVITEs from Twilio on 5060 and creates LiveKit room participants.
+  # sip.yaml is mounted to the default config path the container looks for.
+  # RTP range 10000-10200 carries the actual voice audio from Twilio.
+  livekit-sip:
+    image: livekit/sip:latest
+    container_name: tel-sip
+    restart: unless-stopped
+    volumes:
+      - ./sip.yaml:/etc/livekit/config.yaml:ro
+    ports:
+      - "5060:5060/tcp"
+      - "5060:5060/udp"
+      - "10000-10200:10000-10200/udp"
+    depends_on:
+      livekit:
+        condition: service_healthy
+    networks:
+      - tel-net
+
+  # ── Backend (Express + Prisma + MCP) ────────────────────────────────────────
+  # All secrets come from Coolify env vars — no env_file needed.
+  # LIVEKIT_URL here is internal Docker address (agent SDK + token signing).
+  # LIVEKIT_PUBLIC_URL (optional) is the external WSS URL returned to browsers.
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.charges-calculator
+    container_name: tel-backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      LIVEKIT_URL: ws://livekit:7880
+    depends_on:
+      livekit:
+        condition: service_healthy
+    networks:
+      - tel-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ── AI Voice Agent ───────────────────────────────────────────────────────────
+  # Worker that auto-connects to any new LiveKit room.
+  # For telephony: mode and demoCallId are read from room metadata set by
+  # the SIP dispatch rule (Piece 2 agent fix handles the demoCallId creation).
+  agent:
+    build:
+      context: ../../agent
+      dockerfile: Dockerfile.charges-calculator
+    container_name: tel-agent
+    restart: unless-stopped
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      DEMO_BACKEND_URL: http://backend:3001
+    depends_on:
+      livekit:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks:
+      - tel-net
+
+  # ── Cost Dashboard (React SPA + Nginx) ──────────────────────────────────────
+  # nginx.conf inside this image proxies /api/ → backend:3001 and
+  # /livekit-ws/ → livekit:7880 using the Docker DNS names above.
+  # Coolify/Traefik exposes port 4321 on your domain over HTTPS.
+  cost-ui:
+    build:
+      context: ../../cost-dashboard
+      dockerfile: Dockerfile.charges-calculator
+    container_name: tel-cost-ui
+    restart: unless-stopped
+    ports:
+      - "4321:4321"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - tel-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4321/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

@@ -1,0 +1,28 @@
+{
+  "_comment": "Reference file. apply-sip.sh reads TWILIO_GEMINI_NUMBER and TWILIO_SARVAM_NUMBER from env and calls the LiveKit API to create these resources. Run apply-sip.sh after first deploy.",
+
+  "inboundTrunk": {
+    "name": "Twilio PSTN India — telephony benchmark",
+    "numbers": ["TWILIO_GEMINI_NUMBER", "TWILIO_SARVAM_NUMBER"],
+    "_comment_numbers": "E.164 format e.g. +919XXXXXXXX. Both numbers share one trunk."
+  },
+
+  "dispatchRules": [
+    {
+      "name": "Gemini Live pipeline",
+      "trunkRef": "inboundTrunk",
+      "matchNumber": "TWILIO_GEMINI_NUMBER",
+      "roomPrefix": "gemini-",
+      "metadata": "{\"mode\":\"GEMINI_LIVE\"}",
+      "_comment": "Calls to TWILIO_GEMINI_NUMBER land in rooms named gemini-{callSid}. Room metadata mode=GEMINI_LIVE tells the agent which pipeline to start."
+    },
+    {
+      "name": "Sarvam pipeline",
+      "trunkRef": "inboundTrunk",
+      "matchNumber": "TWILIO_SARVAM_NUMBER",
+      "roomPrefix": "sarvam-",
+      "metadata": "{\"mode\":\"SARVAM_PIPELINE\"}",
+      "_comment": "Calls to TWILIO_SARVAM_NUMBER land in rooms named sarvam-{callSid}. Room metadata mode=SARVAM_PIPELINE tells the agent which pipeline to start."
+    }
+  ]
+}

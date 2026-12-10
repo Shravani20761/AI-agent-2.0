@@ -105,6 +105,19 @@ export const setMode = async (req, res) => {
   ok(res, { mode, scope: 'demo-calls-only' });
 };
 
+export const sipCreateCall = async (req, res) => {
+  const { mode, roomName } = req.body;
+  const created = await prisma.demoCall.create({
+    data: {
+      mode,
+      roomName,
+      pricingVersion: PRICING_VERSION,
+      costBasis: COST_BASIS,
+    },
+  });
+  ok(res, { demoCallId: created.id }, 201);
+};
+
 export const startCall = async (req, res) => {
   if (!livekitConfigured()) {
     return err(res, 'LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.', 503);
