@@ -2,18 +2,41 @@ name: telephony-benchmark
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Service name conventions:
-#   Service names (livekit, backend, cost-ui) stay identical to the
-#   charges-calculator stack so the cost-ui nginx.conf can resolve them
-#   by Docker DNS without modification.
-#   Container names (tel-*) are unique so both stacks can run on the
-#   same host without conflict.
+#   Service names (livekit, backend, postgres, cost-ui) stay identical to what
+#   the internal nginx proxy and agent expect for Docker DNS resolution.
+#   Container names (tel-*) are unique so both stacks can run on the same host.
 # ─────────────────────────────────────────────────────────────────────────────
 
 networks:
   tel-net:
     driver: bridge
 
+volumes:
+  postgres-data:
+
 services:
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  # Local database for the telephony benchmark stack.
+  # Data is persisted in the postgres-data volume across restarts.
+  postgres:
+    image: postgres:16-alpine
+    container_name: tel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: voicecrm
+      POSTGRES_USER: voicecrm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - tel-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voicecrm -d voicecrm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   # ── LiveKit Server ───────────────────────────────────────────────────────────
   # livekit.yaml is mounted read-only. Edit it before deploy to set real keys.
@@ -59,20 +82,23 @@ services:
       - tel-net
 
   # ── Backend (Express + Prisma + MCP) ────────────────────────────────────────
-  # All secrets come from Coolify env vars — no env_file needed.
-  # LIVEKIT_URL here is internal Docker address (agent SDK + token signing).
-  # LIVEKIT_PUBLIC_URL (optional) is the external WSS URL returned to browsers.
+  # On startup the entrypoint runs: prisma migrate deploy → seed → start.
+  # Migrations and seeds are idempotent — safe on every container restart.
+  # DATABASE_URL points at the local postgres service above (not Neon).
   backend:
     build:
       context: ../../backend
-      dockerfile: Dockerfile.charges-calculator
+      dockerfile: Dockerfile.telephony
     container_name: tel-backend
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3001
+      DATABASE_URL: postgresql://voicecrm:${POSTGRES_PASSWORD}@postgres:5432/voicecrm
       LIVEKIT_URL: ws://livekit:7880
     depends_on:
+      postgres:
+        condition: service_healthy
       livekit:
         condition: service_healthy
     networks:
@@ -82,12 +108,12 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 20s
+      start_period: 40s
 
   # ── AI Voice Agent ───────────────────────────────────────────────────────────
   # Worker that auto-connects to any new LiveKit room.
-  # For telephony: mode and demoCallId are read from room metadata set by
-  # the SIP dispatch rule (Piece 2 agent fix handles the demoCallId creation).
+  # For telephony: mode and demoCallId flow through the SIP dispatch rule and
+  # the agent's sipCreateDemoCall() helper (Piece 2).
   agent:
     build:
       context: ../../agent
