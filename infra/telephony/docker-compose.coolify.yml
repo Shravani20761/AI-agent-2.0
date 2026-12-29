@@ -1,10 +1,8 @@
 name: telephony-benchmark
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Service name conventions:
-#   Service names (livekit, backend, postgres, cost-ui) stay identical to what
-#   the internal nginx proxy and agent expect for Docker DNS resolution.
-#   Container names (tel-*) are unique so both stacks can run on the same host.
+# LiveKit server + SIP bridge now run on LiveKit Cloud (managed).
+# This stack only runs: postgres, backend, agent, cost-ui.
 # ─────────────────────────────────────────────────────────────────────────────
 
 networks:
@@ -15,13 +13,10 @@ networks:
 
 volumes:
   postgres-data:
-  redis-data:
 
 services:
 
   # ── PostgreSQL ───────────────────────────────────────────────────────────────
-  # Local database for the telephony benchmark stack.
-  # Data is persisted in the postgres-data volume across restarts.
   postgres:
     image: postgres:16-alpine
     container_name: tel-postgres
@@ -41,92 +36,7 @@ services:
       retries: 10
       start_period: 10s
 
-  # ── Redis (required by LiveKit SIP dispatch rules) ──────────────────────────
-  redis:
-    image: redis:7-alpine
-    container_name: tel-redis
-    restart: unless-stopped
-    volumes:
-      - redis-data:/data
-    networks:
-      - tel-net
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  # ── LiveKit Server ───────────────────────────────────────────────────────────
-  # livekit.yaml is mounted read-only. Edit it before deploy to set real keys.
-  # Port 7880 is NOT exposed to host — Coolify/Traefik routes it via HTTPS.
-  # 7881 TCP + 7882 UDP bypass Traefik and go direct (WebRTC media).
-  livekit:
-    image: livekit/livekit-server:latest
-    container_name: tel-livekit
-    restart: unless-stopped
-    environment:
-      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
-      LIVEKIT_PORT: "7880"
-      LIVEKIT_RTC_TCP_PORT: "7881"
-      LIVEKIT_RTC_UDP_PORT: "7882"
-      LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
-      LIVEKIT_RTC_ENABLE_LOOPBACK_CANDIDATE: "false"
-      LIVEKIT_LOG_LEVEL: "info"
-      REDIS_HOST: "redis:6379"
-    ports:
-      - "7881:7881/tcp"
-      - "7882:7882/udp"
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - tel-net
-    healthcheck:
-      disable: true
-
-  # ── LiveKit SIP Bridge ───────────────────────────────────────────────────────
-  # Receives SIP INVITEs from Twilio on 5060 and creates LiveKit room participants.
-  # sip.yaml is mounted to the default config path the container looks for.
-  # RTP range 10000-10200 carries the actual voice audio from Twilio.
-  livekit-sip:
-    image: livekit/sip:latest
-    container_name: tel-sip
-    restart: unless-stopped
-    environment:
-      LIVEKIT_URL: "ws://livekit:7880"
-      LIVEKIT_API_KEY: "${LIVEKIT_API_KEY}"
-      LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET}"
-      SIP_PORT: "5060"
-      RTP_MIN_PORT: "10000"
-      RTP_MAX_PORT: "10200"
-      REDIS_ADDRESS: "redis:6379"
-      SIP_CONFIG_BODY: |
-        api_key: ${LIVEKIT_API_KEY}
-        api_secret: ${LIVEKIT_API_SECRET}
-        ws_url: ws://livekit:7880
-        sip_port: 5060
-        rtp_port: 10000
-        rtp_port_end: 10200
-        redis:
-          address: redis:6379
-        logging:
-          level: info
-    ports:
-      - "5060:5060/tcp"
-      - "5060:5060/udp"
-      - "10000-10200:10000-10200/udp"
-    depends_on:
-      livekit:
-        condition: service_started
-      redis:
-        condition: service_healthy
-    networks:
-      - tel-net
-
-  # ── Backend (Express + Prisma + MCP) ────────────────────────────────────────
-  # On startup the entrypoint runs: prisma migrate deploy → seed → start.
-  # Migrations and seeds are idempotent — safe on every container restart.
-  # DATABASE_URL points at the local postgres service above (not Neon).
+  # ── Backend (Express + Prisma) ───────────────────────────────────────────────
   backend:
     build:
       context: ../../backend
@@ -137,16 +47,22 @@ services:
       NODE_ENV: production
       PORT: 3001
       DATABASE_URL: postgresql://voicecrm:${POSTGRES_PASSWORD}@postgres:5432/voicecrm
-      # Internal address — used by backend SDK and token signing only.
-      LIVEKIT_URL: ws://livekit:7880
-      # Public WSS URL returned to the browser in the token response.
-      # Must be the externally reachable address: wss://livekit.qdeploy.online
+      LIVEKIT_URL: ${LIVEKIT_URL}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      FRONTEND_URL: ${FRONTEND_URL}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      SARVAM_API_KEY: ${SARVAM_API_KEY}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://openrouter.ai/api/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
     depends_on:
       postgres:
         condition: service_healthy
-      livekit:
-        condition: service_started
     networks:
       - tel-net
     healthcheck:
@@ -157,9 +73,7 @@ services:
       start_period: 40s
 
   # ── AI Voice Agent ───────────────────────────────────────────────────────────
-  # Worker that auto-connects to any new LiveKit room.
-  # For telephony: mode and demoCallId flow through the SIP dispatch rule and
-  # the agent's sipCreateDemoCall() helper (Piece 2).
+  # Connects to LiveKit Cloud. No local livekit server needed.
   agent:
     build:
       context: ../../agent
@@ -167,7 +81,7 @@ services:
     container_name: tel-agent
     restart: unless-stopped
     environment:
-      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_URL: ${LIVEKIT_URL}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       DEMO_BACKEND_URL: http://backend:3001
@@ -181,17 +95,12 @@ services:
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://openrouter.ai/api/v1}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
     depends_on:
-      livekit:
-        condition: service_started
       backend:
         condition: service_healthy
     networks:
       - tel-net
 
   # ── Cost Dashboard (React SPA + Nginx) ──────────────────────────────────────
-  # nginx.conf inside this image proxies /api/ → backend:3001 and
-  # /livekit-ws/ → livekit:7880 using the Docker DNS names above.
-  # Coolify/Traefik exposes port 4321 on your domain over HTTPS.
   cost-ui:
     build:
       context: ../../cost-dashboard
