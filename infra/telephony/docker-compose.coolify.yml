@@ -15,6 +15,7 @@ networks:
 
 volumes:
   postgres-data:
+  redis-data:
 
 services:
 
@@ -40,6 +41,21 @@ services:
       retries: 10
       start_period: 10s
 
+  # ── Redis (required by LiveKit SIP dispatch rules) ──────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: tel-redis
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    networks:
+      - tel-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   # ── LiveKit Server ───────────────────────────────────────────────────────────
   # livekit.yaml is mounted read-only. Edit it before deploy to set real keys.
   # Port 7880 is NOT exposed to host — Coolify/Traefik routes it via HTTPS.
@@ -56,9 +72,13 @@ services:
       LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
       LIVEKIT_RTC_ENABLE_LOOPBACK_CANDIDATE: "false"
       LIVEKIT_LOG_LEVEL: "info"
+      LIVEKIT_REDIS_ADDRESS: "redis:6379"
     ports:
       - "7881:7881/tcp"
       - "7882:7882/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
     networks:
       - tel-net
       - coolify
@@ -80,6 +100,7 @@ services:
       SIP_PORT: "5060"
       RTP_MIN_PORT: "10000"
       RTP_MAX_PORT: "10200"
+      REDIS_ADDRESS: "redis:6379"
     ports:
       - "5060:5060/tcp"
       - "5060:5060/udp"
@@ -87,6 +108,8 @@ services:
     depends_on:
       livekit:
         condition: service_started
+      redis:
+        condition: service_healthy
     networks:
       - tel-net
 
