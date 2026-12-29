@@ -95,7 +95,7 @@ export const checkKeyHealth = async (_req, res) => {
     const t = Date.now();
     try {
       const r = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${geminiKey}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiKey}`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -121,13 +121,13 @@ export const checkKeyHealth = async (_req, res) => {
       const r = await fetch('https://api.sarvam.ai/text-to-speech', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'api-subscription-key': sarvamKey },
-        body: JSON.stringify({ inputs: ['hi'], target_language_code: 'hi-IN', speaker: 'meera', model: 'bulbul:v1' }),
+        body: JSON.stringify({ inputs: ['hi'], target_language_code: 'hi-IN', speaker: 'priya', model: 'bulbul:v3' }),
         signal: AbortSignal.timeout(10_000),
       });
       const data = await r.json().catch(() => ({}));
       results.sarvam = r.ok
         ? { ok: true, latencyMs: Date.now() - t }
-        : { ok: false, error: data.message || data.error || `HTTP ${r.status}`, latencyMs: Date.now() - t };
+        : { ok: false, error: (typeof data.message === 'string' ? data.message : null) || (typeof data.error === 'string' ? data.error : null) || JSON.stringify(data.error || data.message || {}) || `HTTP ${r.status}`, latencyMs: Date.now() - t };
     } catch (e) {
       results.sarvam = { ok: false, error: e.message, latencyMs: Date.now() - t };
     }
