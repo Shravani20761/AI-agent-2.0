@@ -107,6 +107,8 @@ services:
         sip_port: 5060
         rtp_port: 10000
         rtp_port_end: 10200
+        redis:
+          address: redis:6379
         logging:
           level: info
     ports:
