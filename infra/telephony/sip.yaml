@@ -7,8 +7,8 @@
 #
 # Do NOT commit this file with real secrets.
 
-api_key: telephony-key
-api_secret: replace-with-real-secret-min-32-chars
+api_key: tel-prod-key
+api_secret: b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30
 ws_url: ws://livekit:7880
 
 # SIP listen port — Twilio sends SIP INVITEs here.

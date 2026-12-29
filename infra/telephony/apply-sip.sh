@@ -15,15 +15,15 @@ set -euo pipefail
 : "${LIVEKIT_URL:?Set LIVEKIT_URL to your LiveKit server URL e.g. ws://your-vps-domain.com}"
 : "${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}"
 : "${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}"
-: "${TWILIO_GEMINI_NUMBER:?Set TWILIO_GEMINI_NUMBER in E.164 format e.g. +919XXXXXXXX}"
-: "${TWILIO_SARVAM_NUMBER:?Set TWILIO_SARVAM_NUMBER in E.164 format e.g. +919XXXXXXXX}"
+: "${VOBIZ_GEMINI_NUMBER:?Set VOBIZ_GEMINI_NUMBER in E.164 format e.g. +919XXXXXXXX}"
+: "${VOBIZ_SARVAM_NUMBER:?Set VOBIZ_SARVAM_NUMBER in E.164 format e.g. +919XXXXXXXX}"
 
 echo ""
 echo "=== LiveKit SIP Setup ==="
 echo "URL:           $LIVEKIT_URL"
 echo "API key:       $LIVEKIT_API_KEY"
-echo "Gemini number: $TWILIO_GEMINI_NUMBER"
-echo "Sarvam number: $TWILIO_SARVAM_NUMBER"
+echo "Gemini number: $VOBIZ_GEMINI_NUMBER"
+echo "Sarvam number: $VOBIZ_SARVAM_NUMBER"
 echo ""
 
 # ── Step 1: Create inbound SIP trunk ─────────────────────────────────────────
@@ -37,8 +37,8 @@ TRUNK_RESPONSE=$(lk sip inbound create \
   - <<EOF
 {
   "trunk": {
-    "name": "Twilio PSTN India — telephony benchmark",
-    "numbers": ["$TWILIO_GEMINI_NUMBER", "$TWILIO_SARVAM_NUMBER"]
+    "name": "VoBiz SIP India — telephony benchmark",
+    "numbers": ["$VOBIZ_GEMINI_NUMBER", "$VOBIZ_SARVAM_NUMBER"]
   }
 }
 EOF
@@ -67,7 +67,7 @@ lk sip dispatch create \
     },
     "metadata": "{\"mode\":\"GEMINI_LIVE\"}",
     "attributes": {
-      "numberTo": "$TWILIO_GEMINI_NUMBER"
+      "numberTo": "$VOBIZ_GEMINI_NUMBER"
     }
   }
 }
@@ -95,7 +95,7 @@ lk sip dispatch create \
     },
     "metadata": "{\"mode\":\"SARVAM_PIPELINE\"}",
     "attributes": {
-      "numberTo": "$TWILIO_SARVAM_NUMBER"
+      "numberTo": "$VOBIZ_SARVAM_NUMBER"
     }
   }
 }
@@ -121,4 +121,4 @@ lk sip dispatch list \
   --api-secret "$LIVEKIT_API_SECRET"
 
 echo ""
-echo "=== Done. Now configure Twilio — see README.md Step 5. ==="
+echo "=== Done. Now configure VoBiz inbound trunk — see README.md Step 5. ==="

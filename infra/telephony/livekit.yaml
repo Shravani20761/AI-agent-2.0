@@ -19,7 +19,7 @@ rtc:
   enable_loopback_candidate: false
 
 keys:
-  telephony-key: replace-with-real-secret-min-32-chars
+  tel-prod-key: b4bafb5836fd8e3f6fe70725cdfb2584ce3606a3cb373d6cf2d2819dc0b3bd30
 
 logging:
   level: info

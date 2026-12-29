@@ -126,7 +126,18 @@ services:
     restart: unless-stopped
     environment:
       LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       DEMO_BACKEND_URL: http://backend:3001
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-gemini-2.5-flash-native-audio-preview-12-2025}
+      GEMINI_LIVE_VOICE: ${GEMINI_LIVE_VOICE:-Aoede}
+      SARVAM_API_KEY: ${SARVAM_API_KEY}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-priya}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://openrouter.ai/api/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
     depends_on:
       livekit:
         condition: service_healthy
