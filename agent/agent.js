@@ -16,6 +16,18 @@ function readRoomMeta(room) {
   }
 }
 
+async function fetchSipMode() {
+  const backendUrl = (process.env.DEMO_BACKEND_URL || 'http://localhost:3001').replace(/\/$/, '');
+  try {
+    const response = await fetch(`${backendUrl}/api/demo/sip-mode`, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return data.mode || null;
+  } catch {
+    return null;
+  }
+}
+
 async function sipCreateDemoCall(mode, roomName) {
   const backendUrl = (process.env.DEMO_BACKEND_URL || 'http://localhost:3001').replace(/\/$/, '');
   try {
@@ -70,13 +82,19 @@ export default defineAgent({
   entry: async (ctx) => {
     await ctx.connect();
     const meta = readRoomMeta(ctx.room);
-    const mode = typeof meta.mode === 'string' ? meta.mode : '';
+    let mode = typeof meta.mode === 'string' ? meta.mode : '';
     let demoCallId = typeof meta.demoCallId === 'string' ? meta.demoCallId : null;
 
-    // SIP calls: dispatch rule sets mode in room metadata but no demoCallId
-    // (the browser never called /api/demo/call/start). Create the row now.
-    if (!demoCallId && (mode === 'GEMINI_LIVE' || mode === 'SARVAM_PIPELINE')) {
-      demoCallId = await sipCreateDemoCall(mode, ctx.room?.name);
+    // SIP calls: no demoCallId in room metadata (browser never called /api/demo/call/start).
+    // Fetch the active SIP mode from the backend so the dashboard toggle takes effect
+    // without re-running apply-sip.sh. Fall back to room metadata mode if fetch fails.
+    if (!demoCallId) {
+      const sipMode = await fetchSipMode();
+      const resolvedMode = sipMode || mode;
+      if (resolvedMode === 'GEMINI_LIVE' || resolvedMode === 'SARVAM_PIPELINE') {
+        mode = resolvedMode;
+        demoCallId = await sipCreateDemoCall(resolvedMode, ctx.room?.name);
+      }
     }
 
     const reporter = createUsageReporter(demoCallId);

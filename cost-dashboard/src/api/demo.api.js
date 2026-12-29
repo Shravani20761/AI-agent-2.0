@@ -30,6 +30,7 @@ function query(params) {
 
 export const demoApi = {
   getConfig: () => request('/api/demo/config'),
+  checkKeys: () => request('/api/demo/health/keys'),
   setMode: (mode) => request('/api/demo/mode', { method: 'POST', body: { mode } }),
   startCall: (body) => request('/api/demo/call/start', { method: 'POST', body }),
   endCall: (id) => request(`/api/demo/call/${id}/end`, { method: 'POST', body: {} }),

@@ -5,6 +5,8 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import {
   getConfig,
   setMode,
+  getSipMode,
+  checkKeyHealth,
   startCall,
   sipCreateCall,
   updateUsage,
@@ -37,6 +39,8 @@ function usageSchema() {
 const jsonValue = z.any();
 
 router.get('/config', getConfig);
+router.get('/sip-mode', getSipMode);
+router.get('/health/keys', checkKeyHealth);
 router.post('/mode', rateLimit({ name: 'demo-mode', limit: 30, windowMs: 60_000 }), validate(z.object({ mode: modeEnum })), setMode);
 router.post(
   '/call/start',

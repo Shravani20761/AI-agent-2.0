@@ -32,6 +32,8 @@ export default function CallRoom() {
   const [error, setError] = useState('');
   const [pageError, setPageError] = useState('');
   const [summaryError, setSummaryError] = useState('');
+  const [keyHealth, setKeyHealth] = useState(null);
+  const [keyHealthBusy, setKeyHealthBusy] = useState(false);
   const roomRef = useRef(null);
   const audioRef = useRef([]);
   const callIdRef = useRef(null);
@@ -86,6 +88,19 @@ export default function CallRoom() {
     roomRef.current?.disconnect();
     releaseAudio(audioRef.current);
   }, []);
+
+  async function testKeys() {
+    setKeyHealthBusy(true);
+    setKeyHealth(null);
+    try {
+      const data = await demoApi.checkKeys();
+      setKeyHealth(data);
+    } catch (e) {
+      setKeyHealth({ _error: e.message });
+    } finally {
+      setKeyHealthBusy(false);
+    }
+  }
 
   async function changeMode(nextMode) {
     setError('');
@@ -246,11 +261,44 @@ export default function CallRoom() {
         <p className="rounded-xl border border-danger/30 bg-white px-4 py-3 text-sm text-danger">{pageError}</p>
       )}
       {integrationNote && (
-        <p className="rounded-xl border border-line bg-white px-4 py-3 text-xs leading-5 text-muted">
-          Gemini {integrationNote.geminiLive?.configured ? 'key present' : 'key missing'}, {integrationNote.geminiLive?.note}
-          {' '}Sarvam {integrationNote.sarvam?.configured ? 'key present' : 'key missing'}.
-          {' '}DeepSeek {integrationNote.deepseek?.configured ? 'key present' : 'key missing'}.
-        </p>
+        <div className="rounded-xl border border-line bg-white px-4 py-3 text-xs leading-5">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <span className="text-muted">
+              Gemini {integrationNote.geminiLive?.configured ? 'key present' : 'key missing'}.
+              {' '}Sarvam {integrationNote.sarvam?.configured ? 'key present' : 'key missing'}.
+              {' '}DeepSeek {integrationNote.deepseek?.configured ? 'key present' : 'key missing'}.
+            </span>
+            <button
+              type="button"
+              onClick={testKeys}
+              disabled={keyHealthBusy}
+              className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium hover:bg-surface disabled:opacity-50"
+            >
+              {keyHealthBusy ? 'Testing…' : 'Test API keys'}
+            </button>
+          </div>
+          {keyHealth && !keyHealth._error && (
+            <div className="mt-2 flex flex-wrap gap-3">
+              {['gemini', 'sarvam', 'deepseek'].map((k) => {
+                const r = keyHealth[k];
+                if (!r) return null;
+                return (
+                  <span
+                    key={k}
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${r.ok ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}
+                  >
+                    {r.ok ? '✓' : '✗'} {k}
+                    {r.ok && r.latencyMs ? ` ${r.latencyMs}ms` : ''}
+                    {!r.ok && r.error ? ` — ${r.error}` : ''}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {keyHealth?._error && (
+            <p className="mt-1 text-red-600">{keyHealth._error}</p>
+          )}
+        </div>
       )}
       <ModeSwitch activeMode={mode} disabled={busy} onChange={changeMode} />
       <div className="grid items-start gap-4 lg:grid-cols-2">

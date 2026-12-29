@@ -1,6 +1,6 @@
 import prisma from '../lib/prisma.js';
 import { ok, err } from '../lib/response.js';
-import { getActiveMode, setActiveMode } from '../lib/demoMode.js';
+import { getActiveMode, setActiveMode, initModeFromDb } from '../lib/demoMode.js';
 import { COST_BASIS, PRICING_VERIFIED_AT, PRICING_VERSION, RATES, computeCallCost, pickUsage } from '../lib/demoPricing.js';
 import { applyUsage, finalizeCall, liveDurationSecs, summarizeCalls } from '../lib/demoUsage.js';
 import { sanitizePayload } from '../lib/demoSanitize.js';
@@ -69,6 +69,7 @@ let maintenanceStarted = false;
 export function startDemoMaintenance() {
   if (maintenanceStarted) return;
   maintenanceStarted = true;
+  initModeFromDb().catch(() => {});
   const timer = setInterval(() => {
     closeStaleDemoCalls().catch((error) => {
       console.error('[demo] stale close failed:', error.message);
@@ -76,6 +77,85 @@ export function startDemoMaintenance() {
   }, 60_000);
   timer.unref?.();
 }
+
+export const getSipMode = (_req, res) => {
+  ok(res, { mode: getActiveMode() });
+};
+
+export const checkKeyHealth = async (_req, res) => {
+  const results = {};
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const sarvamKey = process.env.SARVAM_API_KEY;
+  const deepseekKey = process.env.DEEPSEEK_API_KEY;
+
+  // Test Gemini
+  if (!geminiKey) {
+    results.gemini = { ok: false, error: 'Key not configured' };
+  } else {
+    const t = Date.now();
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${geminiKey}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'hi' }] }], generationConfig: { maxOutputTokens: 1 } }),
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      const data = await r.json().catch(() => ({}));
+      results.gemini = r.ok
+        ? { ok: true, latencyMs: Date.now() - t }
+        : { ok: false, error: data.error?.message || `HTTP ${r.status}`, latencyMs: Date.now() - t };
+    } catch (e) {
+      results.gemini = { ok: false, error: e.message, latencyMs: Date.now() - t };
+    }
+  }
+
+  // Test Sarvam
+  if (!sarvamKey) {
+    results.sarvam = { ok: false, error: 'Key not configured' };
+  } else {
+    const t = Date.now();
+    try {
+      const r = await fetch('https://api.sarvam.ai/text-to-speech', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'api-subscription-key': sarvamKey },
+        body: JSON.stringify({ inputs: ['hi'], target_language_code: 'hi-IN', speaker: 'meera', model: 'bulbul:v1' }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data = await r.json().catch(() => ({}));
+      results.sarvam = r.ok
+        ? { ok: true, latencyMs: Date.now() - t }
+        : { ok: false, error: data.message || data.error || `HTTP ${r.status}`, latencyMs: Date.now() - t };
+    } catch (e) {
+      results.sarvam = { ok: false, error: e.message, latencyMs: Date.now() - t };
+    }
+  }
+
+  // Test DeepSeek via OpenRouter
+  if (!deepseekKey) {
+    results.deepseek = { ok: false, error: 'Key not configured' };
+  } else {
+    const t = Date.now();
+    try {
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${deepseekKey}` },
+        body: JSON.stringify({ model: 'deepseek/deepseek-chat', messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const data = await r.json().catch(() => ({}));
+      results.deepseek = r.ok
+        ? { ok: true, latencyMs: Date.now() - t }
+        : { ok: false, error: data.error?.message || `HTTP ${r.status}`, latencyMs: Date.now() - t };
+    } catch (e) {
+      results.deepseek = { ok: false, error: e.message, latencyMs: Date.now() - t };
+    }
+  }
+
+  ok(res, results);
+};
 
 async function requireCall(id, res) {
   const call = await prisma.demoCall.findUnique({ where: { id } });
