@@ -55,11 +55,7 @@ services:
     networks:
       - tel-net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:7880/"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+      disable: true
 
   # ── LiveKit SIP Bridge ───────────────────────────────────────────────────────
   # Receives SIP INVITEs from Twilio on 5060 and creates LiveKit room participants.
@@ -77,7 +73,7 @@ services:
       - "10000-10200:10000-10200/udp"
     depends_on:
       livekit:
-        condition: service_healthy
+        condition: service_started
     networks:
       - tel-net
 
@@ -104,7 +100,7 @@ services:
       postgres:
         condition: service_healthy
       livekit:
-        condition: service_healthy
+        condition: service_started
     networks:
       - tel-net
     healthcheck:
@@ -140,7 +136,7 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek/deepseek-chat}
     depends_on:
       livekit:
-        condition: service_healthy
+        condition: service_started
       backend:
         condition: service_healthy
     networks:
