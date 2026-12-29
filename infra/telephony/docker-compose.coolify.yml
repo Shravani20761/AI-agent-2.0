@@ -48,9 +48,14 @@ services:
     image: livekit/livekit-server:latest
     container_name: tel-livekit
     restart: unless-stopped
-    command: --config /etc/livekit/livekit.yaml
-    volumes:
-      - ./livekit.yaml:/etc/livekit/livekit.yaml:ro
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      LIVEKIT_PORT: "7880"
+      LIVEKIT_RTC_TCP_PORT: "7881"
+      LIVEKIT_RTC_UDP_PORT: "7882"
+      LIVEKIT_RTC_USE_EXTERNAL_IP: "true"
+      LIVEKIT_RTC_ENABLE_LOOPBACK_CANDIDATE: "false"
+      LIVEKIT_LOG_LEVEL: "info"
     ports:
       - "7881:7881/tcp"
       - "7882:7882/udp"
@@ -68,8 +73,13 @@ services:
     image: livekit/sip:latest
     container_name: tel-sip
     restart: unless-stopped
-    volumes:
-      - ./sip.yaml:/etc/livekit/config.yaml:ro
+    environment:
+      LIVEKIT_URL: "ws://livekit:7880"
+      LIVEKIT_API_KEY: "${LIVEKIT_API_KEY}"
+      LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET}"
+      SIP_PORT: "5060"
+      RTP_MIN_PORT: "10000"
+      RTP_MAX_PORT: "10200"
     ports:
       - "5060:5060/tcp"
       - "5060:5060/udp"
@@ -107,7 +117,7 @@ services:
     networks:
       - tel-net
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -164,7 +174,7 @@ services:
       - tel-net
       - coolify
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:4321/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4321/health"]
       interval: 10s
       timeout: 3s
       retries: 3
