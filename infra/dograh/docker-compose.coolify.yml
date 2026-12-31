@@ -123,8 +123,8 @@ services:
     container_name: dograh-ui
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_API_BASE_URL: https://dograh-api.rohithuge.online
       BACKEND_URL: http://dograh-api:8000
+      NODE_ENV: oss
     depends_on:
       dograh-api:
         condition: service_healthy
