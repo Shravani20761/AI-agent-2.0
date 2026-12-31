@@ -128,8 +128,4 @@ services:
     networks:
       - coolify
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:3010')\""]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
+      disable: true
