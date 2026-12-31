@@ -1,0 +1,135 @@
+name: dograh
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Dograh self-hosted — Coolify/Traefik compatible
+#
+# Domains (configure in Coolify):
+#   dograh.rohithuge.online     → dograh-ui:3000
+#   dograh-api.rohithuge.online → dograh-api:8000
+#
+# Skips Dograh's bundled nginx (remote profile) — Traefik handles TLS.
+# Postgres and Redis are internal-only (no host port binding).
+# ─────────────────────────────────────────────────────────────────────────────
+
+networks:
+  dograh-net:
+    driver: bridge
+  coolify:
+    external: true
+
+volumes:
+  dograh-postgres-data:
+  dograh-redis-data:
+  dograh-minio-data:
+
+services:
+
+  # ── PostgreSQL ───────────────────────────────────────────────────────────────
+  dograh-postgres:
+    image: postgres:15-alpine
+    container_name: dograh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dograh
+      POSTGRES_USER: dograh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - dograh-postgres-data:/var/lib/postgresql/data
+    networks:
+      - dograh-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dograh -d dograh"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  dograh-redis:
+    image: redis:7-alpine
+    container_name: dograh-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - dograh-redis-data:/data
+    networks:
+      - dograh-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── MinIO (object storage) ───────────────────────────────────────────────────
+  dograh-minio:
+    image: minio/minio:latest
+    container_name: dograh-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-dograh}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - dograh-minio-data:/data
+    networks:
+      - dograh-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ── Dograh API (Python backend) ──────────────────────────────────────────────
+  dograh-api:
+    image: dograhq/dograh-api:latest
+    container_name: dograh-api
+    restart: unless-stopped
+    environment:
+      SECRET_KEY: ${DOGRAH_SECRET_KEY}
+      DATABASE_URL: postgresql://dograh:${POSTGRES_PASSWORD}@dograh-postgres:5432/dograh
+      REDIS_URL: redis://:${REDIS_PASSWORD}@dograh-redis:6379/0
+      MINIO_ENDPOINT: dograh-minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-dograh}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET_NAME: dograh
+      MINIO_SECURE: "false"
+      API_BASE_URL: https://dograh-api.rohithuge.online
+      CORS_ORIGINS: https://dograh.rohithuge.online
+      FORWARDED_ALLOW_IPS: "*"
+      ENABLE_TELEMETRY: "false"
+    depends_on:
+      dograh-postgres:
+        condition: service_healthy
+      dograh-redis:
+        condition: service_healthy
+      dograh-minio:
+        condition: service_healthy
+    networks:
+      - dograh-net
+      - coolify
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── Dograh UI (React frontend) ───────────────────────────────────────────────
+  dograh-ui:
+    image: dograhq/dograh-ui:latest
+    container_name: dograh-ui
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: https://dograh-api.rohithuge.online
+    depends_on:
+      dograh-api:
+        condition: service_healthy
+    networks:
+      - coolify
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
