@@ -124,10 +124,12 @@ services:
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_BASE_URL: https://dograh-api.rohithuge.online
+      BACKEND_URL: http://dograh-api:8000
     depends_on:
       dograh-api:
         condition: service_healthy
     networks:
+      - dograh-net
       - coolify
     labels:
       - traefik.docker.network=coolify
