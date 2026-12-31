@@ -94,7 +94,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET_NAME: dograh
       MINIO_SECURE: "false"
-      API_BASE_URL: https://dograh-api.rohithuge.online
+      BACKEND_API_ENDPOINT: https://dograh-api.rohithuge.online
+      UI_APP_URL: https://dograh.rohithuge.online
       CORS_ORIGINS: https://dograh.rohithuge.online
       FORWARDED_ALLOW_IPS: "*"
       ENABLE_TELEMETRY: "false"
